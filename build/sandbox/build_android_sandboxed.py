@@ -28,22 +28,27 @@ _DEFAULT_COMMAND_WRAPPER = \
 
 _DEFAULT_OPEN_FILE_LIMIT = 65536
 
-
-def _recursive_copy(source_dir, target_dir):
+def _recursive_copy(source_dir, target_dir, rename_from=None, rename_to=None):
   source_items = glob.glob(os.path.join(source_dir, "*"))
 
   for item_path in source_items:
       item_name = os.path.basename(item_path)
-      target_item_path = os.path.join(target_dir, item_name)
+      if rename_from and rename_to:
+          target_item_name = item_name.replace(rename_from, rename_to)
+      else:
+          target_item_name = item_name
+      target_item_path = os.path.join(target_dir, target_item_name)
 
       try:
           if os.path.isdir(item_path):
-              shutil.copytree(item_path, target_item_path, dirs_exist_ok=True)
+              os.makedirs(target_item_path, exist_ok=True)
+              _recursive_copy(item_path, target_item_path, rename_from, rename_to)
           elif os.path.isfile(item_path):
               shutil.copy2(item_path, target_item_path)
       except OSError as e:
           logging.error(f"Error copying {item_path} to {target_item_path}: {e}")
           raise e
+
 
 def build(build_target,
           release_target,
@@ -127,6 +132,10 @@ def build(build_target,
     if abfs_chroot:
       source_dir = os.path.join(source_dir, abfs_chroot)
 
+  nsjail_build_id = build_id
+  if use_abfs and build_id:
+    nsjail_build_id = None
+
   ret = nsjail.run(
       nsjail_bin=nsjail_bin,
       chroot=chroot,
@@ -135,7 +144,7 @@ def build(build_target,
       command=command,
       build_target=build_target,
       dist_dir=dist_dir,
-      build_id=build_id,
+      build_id=nsjail_build_id,
       max_cpus=max_cpus,
       extra_nsjail_args=extra_nsjail_args,
       readonly_bind_mounts=readonly_bind_mounts,
@@ -144,7 +153,17 @@ def build(build_target,
       nsjail_wrapper=nsjail_wrapper)
 
   if use_abfs and abfs_dist_dir:
-    _recursive_copy(os.path.join(source_dir, 'out/dist'), os.path.abspath(abfs_dist_dir))
+    rename_from = None
+    rename_to = None
+    if build_id:
+      rename_from = '-nobody'
+      rename_to = '-%s' % build_id
+    _recursive_copy(
+        os.path.join(source_dir, 'out/dist'),
+        os.path.abspath(abfs_dist_dir),
+        rename_from,
+        rename_to,
+    )
 
   cleanup()
 
