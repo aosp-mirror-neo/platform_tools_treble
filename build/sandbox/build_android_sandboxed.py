@@ -14,7 +14,10 @@
 """Builds an Android target in a secure sandbox."""
 
 import argparse
+import glob
+import logging
 import os
+import shutil
 from . import abfs
 from . import config
 from . import nsjail
@@ -22,6 +25,29 @@ from . import rbe
 
 _DEFAULT_COMMAND_WRAPPER = \
   '/src/tools/treble/build/sandbox/build_android_target.sh'
+
+_DEFAULT_OPEN_FILE_LIMIT = 65536
+
+def _recursive_copy(source_dir, target_dir, rename_from=None, rename_to=None):
+  source_items = glob.glob(os.path.join(source_dir, "*"))
+
+  for item_path in source_items:
+      item_name = os.path.basename(item_path)
+      if rename_from and rename_to:
+          target_item_name = item_name.replace(rename_from, rename_to)
+      else:
+          target_item_name = item_name
+      target_item_path = os.path.join(target_dir, target_item_name)
+
+      try:
+          if os.path.isdir(item_path):
+              os.makedirs(target_item_path, exist_ok=True)
+              _recursive_copy(item_path, target_item_path, rename_from, rename_to)
+          elif os.path.isfile(item_path):
+              shutil.copy2(item_path, target_item_path)
+      except OSError as e:
+          logging.error(f"Error copying {item_path} to {target_item_path}: {e}")
+          raise e
 
 
 def build(build_target,
@@ -38,6 +64,7 @@ def build(build_target,
           use_rbe=False,
           use_abfs=False,
           abfs_chroot='',
+          abfs_dist_dir='',
           readonly_bind_mounts=[],
           env=[]):
   """Builds an Android target in a secure sandbox.
@@ -92,7 +119,7 @@ def build(build_target,
     cleanup = rbe.setup(env)
     env = rbe.prepare_env(env)
     extra_nsjail_args.extend(rbe.get_extra_nsjail_args())
-    readonly_bind_mounts.extend(rbe.get_readonlybind_mounts())
+    readonly_bind_mounts.extend(rbe.get_readonlybind_mounts(env))
     nsjail_wrapper = rbe.get_nsjail_bin_wrapper()
 
   bind_mounts = []
@@ -101,8 +128,13 @@ def build(build_target,
     bind_mounts.extend(abfs.get_bind_mounts())
     # Clear overlay config file so nsjail can mount build root directory into /src directly.
     overlay_config = None
+    abfs.ensure_ulimit_nofile(_DEFAULT_OPEN_FILE_LIMIT)
     if abfs_chroot:
       source_dir = os.path.join(source_dir, abfs_chroot)
+
+  nsjail_build_id = build_id
+  if use_abfs and build_id:
+    nsjail_build_id = None
 
   ret = nsjail.run(
       nsjail_bin=nsjail_bin,
@@ -112,13 +144,26 @@ def build(build_target,
       command=command,
       build_target=build_target,
       dist_dir=dist_dir,
-      build_id=build_id,
+      build_id=nsjail_build_id,
       max_cpus=max_cpus,
       extra_nsjail_args=extra_nsjail_args,
       readonly_bind_mounts=readonly_bind_mounts,
       extra_bind_mounts=bind_mounts,
       env=env,
       nsjail_wrapper=nsjail_wrapper)
+
+  if use_abfs and abfs_dist_dir:
+    rename_from = None
+    rename_to = None
+    if build_id:
+      rename_from = '-nobody'
+      rename_to = '-%s' % build_id
+    _recursive_copy(
+        os.path.join(source_dir, 'out/dist'),
+        os.path.abspath(abfs_dist_dir),
+        rename_from,
+        rename_to,
+    )
 
   cleanup()
 
@@ -194,6 +239,8 @@ def arg_parser():
       '--use_abfs', action='store_true', help='Executes the build on ABFS')
   parser.add_argument(
       '--abfs_chroot', help='Chroot subdirectory of ABFS')
+  parser.add_argument(
+      '--abfs_dist_dir', help='Dist dir to bindmount for ABFS')
   return parser
 
 
@@ -237,6 +284,7 @@ def main():
       use_rbe=args['use_rbe'],
       use_abfs=args['use_abfs'],
       abfs_chroot=args['abfs_chroot'],
+      abfs_dist_dir=args['abfs_dist_dir'],
       build_goals=build_goals + build_flags)
 
 
