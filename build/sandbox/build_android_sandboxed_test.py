@@ -303,7 +303,7 @@ class BuildAndroidSandboxedTest(unittest.TestCase):
     self.assertNotIn('BUILD_NUMBER=123456', commands)
 
     # Verify that _recursive_copy was called with renaming arguments.
-    mock_copy.assert_called_once_with('/out/dist', '/abfs_dist_dir', '-nobody', '-123456')
+    mock_copy.assert_called_once_with('/out/dist', '/abfs_dist_dir', 'abfs-builder', '123456')
 
 if __name__ == '__main__':
   unittest.main()

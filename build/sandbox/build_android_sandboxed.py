@@ -156,8 +156,8 @@ def build(build_target,
     rename_from = None
     rename_to = None
     if build_id:
-      rename_from = '-nobody'
-      rename_to = '-%s' % build_id
+      rename_from = 'abfs-builder'
+      rename_to = build_id
     _recursive_copy(
         os.path.join(source_dir, 'out/dist'),
         os.path.abspath(abfs_dist_dir),
