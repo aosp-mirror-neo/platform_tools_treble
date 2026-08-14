@@ -16,6 +16,7 @@
 
 import os
 import random
+import re
 import subprocess
 import tempfile
 
@@ -132,6 +133,15 @@ def get_extra_nsjail_args():
   return ['--disable_clone_newnet']
 
 
+def get_rbe_service_host(rbe_service):
+  """Returns the host name in a RBE_service URL."""
+  # Note: grpc scheme is followed by 3 slashes.
+  match = re.fullmatch(r'(\w+:///)?([^:]+)(:\d+)?', rbe_service)
+  if not match:
+    raise ValueError(f'{rbe_service} is not a RBE_service URL')
+  return match.groups()[1]
+
+
 def setup(env, build_log=subprocess.DEVNULL):
   """Prerequisite for having RBE enabled for the build.
 
@@ -154,10 +164,8 @@ def setup(env, build_log=subprocess.DEVNULL):
   if not rbe_service:
     raise EnvironmentError('The RBE_service environment '
                            'variables must be defined')
-  if ':' in rbe_service:
-    rbe_service = rbe_service.split(':', 1)[0]
   rbe_allowlist = [
-      rbe_service,
+      get_rbe_service_host(rbe_service),
       'oauth2.googleapis.com',
       'accounts.google.com',
   ]
@@ -176,7 +184,10 @@ def setup(env, build_log=subprocess.DEVNULL):
     new_conf.write(new_conf_contents)
     new_conf.write('\nPort %i\n' % port)
     new_conf.close()
-  env.append("RBE_HTTP_PROXY=10.1.2.1:%i" % port)
+  proxy_url = f'http://10.1.2.1:{port}'
+  env.append(f'RBE_HTTP_PROXY={proxy_url}')
+  env.append(f'http_proxy={proxy_url}')
+  env.append(f'https_proxy={proxy_url}')
 
   proxy_command = [
       'netns-exec', 'rbe-open-ns', 'tinyproxy', '-c', new_conf.name, '-d']
