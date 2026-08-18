@@ -31,6 +31,13 @@ class RBETest(unittest.TestCase):
     self.assertIn('RBE_D8=true', env)
     self.assertIn('RBE_R8=true', env)
 
+  def testGetRbeServiceHost(self):
+    host = 'test.googleapis.com'
+    self.assertEqual(rbe.get_rbe_service_host(host), host)
+    self.assertEqual(rbe.get_rbe_service_host(f'{host}:443'), host)
+    self.assertEqual(
+        rbe.get_rbe_service_host(f'passthrough:///{host}:443'), host)
+
 
 if __name__ == '__main__':
   unittest.main()
